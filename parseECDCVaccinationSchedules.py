@@ -7,10 +7,7 @@ from time import sleep
 import requests # HTTP requests
 from bs4 import BeautifulSoup # HTML parsing
 import os
-import warnings
-
-# silence FutureWarnings from pandas read_html
-warnings.filterwarnings("always", category=FutureWarning)
+import matplotlib.pyplot as plt
 
 # Clean the dataframe parsed from raw html table
 # Keep rows starting from index 2, and add the combined row at the top
@@ -45,7 +42,26 @@ def count_non_null_entries(df, disease_name):
     ndf = ndf.transpose()
     return ndf
 
-needed_dirs = ['ecdc_data', 'vaccination_schedules', 'vaccine_count_data']
+# function to count non-null entries in each time column
+def get_percentage_non_null_entries(df, disease_name):
+    #return df.notnull().sum()
+    # get country count, which is sum of non-null string entries in 'Country' column
+    country_count = df['Country'].apply(lambda x: isinstance(x, str) and x.strip() != '').sum()
+    # drop rows where columns [1:] are all null
+    df = df.dropna(axis=0, how='all', subset=df.columns[1:])
+    df_len = len(df)
+
+    # count non-null string entries in each column, return as dataframe
+    counts = {}
+    for col in df.columns[1:]:
+        counts[col] = df[col].apply(lambda x: isinstance(x, str) and x.strip() != '').sum() / len(df)
+    ndf = pd.DataFrame.from_dict(counts, orient='index', columns=[disease_name])
+    # transpose the dataframe
+    ndf = ndf.transpose()
+    return ndf
+
+
+needed_dirs = ['ecdc_data', 'vaccination_schedules', 'vaccine_count_data','vaccination_plots']
 for d in needed_dirs:
     if not os.path.exists(d):
         os.makedirs(d)
@@ -101,10 +117,33 @@ for i in disease_numbers:
         cleaned_df = clean_dataframe(disease_df)
         cleaned_filename = f"vaccination_schedules/disease_{disease_name_clean}.csv"
         cleaned_df.to_csv(cleaned_filename, index=False)
-        
+
         # Get non-null counts
         counts_df = count_non_null_entries(cleaned_df, disease_name)
         counts_filename = f"vaccine_count_data/disease_{disease_name_clean}_counts.csv"
         counts_df.to_csv(counts_filename, index=False)
         print(f"Handled {diseases[i]}: cleaned data saved to {cleaned_filename}, counts saved to {counts_filename}.")
         sleep(1)
+
+    # Create Vaccination Percentage plots
+    
+    for disease in diseases.values():
+        vdf = pd.read_csv(f"vaccination_schedules/disease_{disease.replace(' ','_')}.csv")
+        count_df = get_percentage_non_null_entries(vdf, disease)
+        
+
+# Create simple bar plots for each disease showing percentage of countries vaccinating at each age
+for disease in diseases.values():
+    vdf = pd.read_csv(f"vaccination_schedules/disease_{disease.replace(' ','_')}.csv")
+    vdf_len = len(vdf)
+    count_df = get_percentage_non_null_entries  (vdf, disease)
+    # plot the count_df as a bar chart and save to png file
+    pplot = count_df.T.plot.bar(title=f"Percentage of Countries Vaccinating for {disease} at Given Age")
+    plt.ylabel("Percentage of Countries Vaccinating")
+    plt.xlabel("Age Group")
+    plt.ylim(0,1)
+    plt.tight_layout()
+    plt_filename = f"vaccination_plots/disease_{disease.replace(' ','_')}_vaccination_percentage.png"
+    plt.savefig(plt_filename)
+    plt.close()
+    print(f"Saved plot for {disease} to {plt_filename}")
